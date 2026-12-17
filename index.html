@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Waste to Awareness</title>
+<style>
+:root{font-family:Arial,system-ui,sans-serif;color:#17352d;background:#f0f8f5}*{box-sizing:border-box}body{margin:0}header{background:linear-gradient(110deg,#064e3b,#047857);color:white;padding:32px 18px;text-align:center}header h1{font-size:clamp(27px,5vw,42px);margin:0 0 8px}header p{margin:0;font-size:17px}main{max-width:1050px;margin:25px auto;padding:0 16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}.card{background:white;border:1px solid #dbe8e1;border-radius:16px;padding:23px;box-shadow:0 5px 16px #1232}.card h2{margin-top:0}label{display:block;font-weight:700;margin:15px 0 6px}input,textarea,select{display:block;width:100%;padding:11px;border:1px solid #b9d1c6;border-radius:9px;font:inherit}textarea{min-height:100px;resize:vertical}button{border:0;background:#047857;color:white;font-size:15px;font-weight:700;border-radius:9px;padding:12px 18px;cursor:pointer}button.secondary{background:#e6f5ed;color:#065f46}button:hover{filter:brightness(.94)}button:disabled{opacity:.6;cursor:wait}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}.hint{font-size:13px;color:#566a5f}.banner{padding:12px;border-radius:8px;margin-top:16px;background:#e4f9ef;min-height:16px}.banner.error{background:#ffe9e9;color:#8e2525}.report{border:1px solid #d9e6df;border-radius:11px;padding:14px;margin-top:12px}.report h3{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:0 0 8px;font-size:17px;overflow-wrap:anywhere}.pill{font-size:12px;background:#d2f3e0;color:#075333;border-radius:12px;padding:5px 8px;white-space:nowrap}.meta{font-size:13px;color:#5e6d64}.empty{text-align:center;color:#708178;margin:25px 0}#preview{max-width:100%;max-height:190px;border-radius:9px;margin-top:12px;display:none}.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}.stats span{background:#e2f4e9;border-radius:12px;padding:10px 14px;font-weight:bold}@media(max-width:720px){.grid{grid-template-columns:1fr}}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+</style></head>
+<body><header><h1>♻️ Waste to Awareness</h1><p>Community cleanliness reporting • AI-assisted waste detection • AWS-ready</p></header>
+<main><div class="stats"><span id="total">0 Reports</span><span id="pending">0 Open</span><span id="resolved">0 Resolved</span></div>
+<div class="grid"><section class="card"><h2>📷 Report a cleanliness issue</h2><p>Submit an image or description. The community team can track its status.</p>
+<form id="form"><label for="location">Location *</label><input id="location" required maxlength="200" placeholder="e.g. College main gate">
+<label for="message">Describe the problem</label><textarea id="message" maxlength="1000" placeholder="e.g. Garbage pile near hostel entrance"></textarea>
+<label for="photo">Waste photo (PNG/JPEG, max 4 MB)</label><input id="photo" type="file" accept="image/png,image/jpeg"><img id="preview" alt="Selected waste photo preview">
+<div class="actions"><button id="submit" type="submit">Submit Report</button><button class="secondary" type="button" id="clear">Clear</button></div></form><div id="notice" class="banner" aria-live="polite">Ready to submit.</div>
+<p class="hint">Local mode stores reports on your computer. Cloud mode sends them to AWS after setup. Photos are not displayed publicly.</p></section>
+<section class="card"><h2>📋 Community Reports</h2><button type="button" class="secondary" id="refresh">↻ Refresh</button><div id="reports"><p class="empty">Loading reports...</p></div></section></div>
+<p class="hint">Prototype scope: Web reporting and status dashboard. WhatsApp/LemnAI/Make.com, Polly voice, automatic notifications, and EC2 hosting require separate configuration.</p>
+</main><script>
+// Set this to your deployed API Gateway base URL, e.g. https://abc.execute-api.ap-south-1.amazonaws.com
+// Leave blank to connect to local_server.py.
+const CLOUD_API_URL = '';
+const API = CLOUD_API_URL ? CLOUD_API_URL.replace(/\/$/,'') : '/api';
+const $ = id => document.getElementById(id);
+const notice = (text, bad=false) => { $('notice').textContent=text; $('notice').className='banner'+(bad?' error':''); };
+async function request(path, options={}) {
+ const response=await fetch(API+path, options); let result;
+ try { result=await response.json(); } catch { throw Error('Invalid server response'); }
+ if(!response.ok) throw Error(result.error||'Request failed'); return result;
+}
+$('photo').addEventListener('change',()=>{const f=$('photo').files[0];$('preview').style.display=f?'block':'none';if(f){$('preview').src=URL.createObjectURL(f)}else{$('preview').removeAttribute('src')}});
+$('clear').addEventListener('click',()=>{$('form').reset();$('preview').style.display='none';notice('Form cleared.');});
+async function readPhoto(file){if(!file)return '';if(!['image/jpeg','image/png'].includes(file.type))throw Error('Select a JPEG or PNG image');if(file.size>4*1024*1024)throw Error('Image must be under 4 MB');return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Could not read image'));reader.readAsDataURL(file)});}
+$('form').addEventListener('submit',async e=>{e.preventDefault();const button=$('submit');button.disabled=true;notice('Submitting report...');try{
+ const file=$('photo').files[0];const message=$('message').value.trim();if(!message&&!file)throw Error('Add a description or a photo');
+ const payload={location:$('location').value.trim(),message,image_type:file?file.type:'',image_base64:await readPhoto(file)};
+ const result=await request('/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ $('form').reset();$('preview').style.display='none';notice('Report created! ID: '+result.report_id);await loadReports();
+ }catch(error){notice(error.message,true)}finally{button.disabled=false}});
+function element(tag,text,className){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n}
+async function loadReports(){const target=$('reports');try{const result=await request('/reports');const items=result.reports||[];target.replaceChildren();$('total').textContent=items.length+' Reports';$('pending').textContent=items.filter(x=>x.status!=='Resolved').length+' Open';$('resolved').textContent=items.filter(x=>x.status==='Resolved').length+' Resolved';if(!items.length){target.append(element('p','No reports submitted yet.','empty'));return}
+ items.forEach(r=>{const box=element('article',undefined,'report');const title=element('h3');title.append(element('span',r.location||'Location unknown'));title.append(element('span',r.status||'Submitted','pill'));box.append(title);box.append(element('p',r.message||'Photo report'));box.append(element('div',new Date(r.created_at).toLocaleString()+' • '+r.report_id.slice(0,8),'meta'));if(r.labels&&r.labels.length)box.append(element('p','Detected labels: '+r.labels.join(', '),'hint'));if(r.analysis)box.append(element('p',r.analysis,'hint'));const controls=element('div',undefined,'actions');const sel=element('select');sel.setAttribute('aria-label','Update report status');['Submitted','In Progress','Resolved'].forEach(name=>{const opt=element('option',name);opt.value=name;sel.append(opt)});sel.value=r.status;const btn=element('button','Update status','secondary');btn.type='button';btn.addEventListener('click',async()=>{try{const headers={'Content-Type':'application/json'};if(CLOUD_API_URL){const token=prompt('Enter your admin token to update status');if(!token)return;headers['x-admin-token']=token}await request('/reports/'+r.report_id,{method:'PATCH',headers,body:JSON.stringify({status:sel.value})});notice('Status updated.');await loadReports()}catch(error){notice(error.message,true)}});controls.append(sel,btn);box.append(controls);target.append(box)});
+ }catch(error){target.replaceChildren(element('p','Unable to load reports: '+error.message,'empty'))}}
+$('refresh').addEventListener('click',loadReports);loadReports();
+</script></body></html>
